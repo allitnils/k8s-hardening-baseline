@@ -1,0 +1,32 @@
+# Default-deny NetworkPolicy — apply per namespace.
+# All ingress and egress is blocked unless explicitly allowed by additional policies.
+# Replace <NAMESPACE> with your target namespace or use the apply.sh script.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: <NAMESPACE>
+  annotations:
+    description: "CIS 5.2.1 — deny all ingress and egress by default. Add explicit allow policies per workload."
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Allow DNS egress (required for name resolution)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: <NAMESPACE>
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

@@ -1,0 +1,43 @@
+name: Validate Policies
+
+on:
+  pull_request:
+    paths:
+      - 'policies/**'
+      - 'tests/**'
+  push:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: hardening-test
+
+      - name: Install Kyverno
+        run: |
+          helm repo add kyverno https://kyverno.github.io/kyverno/
+          helm install kyverno kyverno/kyverno -n kyverno --create-namespace --wait
+
+      - name: Apply policies (audit mode)
+        run: bash scripts/apply.sh
+
+      - name: Install kyverno CLI
+        run: |
+          curl -LO https://github.com/kyverno/kyverno/releases/latest/download/kyverno-cli_linux_x86_64.tar.gz
+          tar -xzf kyverno-cli_linux_x86_64.tar.gz
+          sudo mv kyverno /usr/local/bin/
+
+      - name: Run kyverno tests
+        run: kyverno test tests/
+
+      - name: Validate YAML syntax
+        run: |
+          find policies -name "*.yaml" | while read f; do
+            kubectl apply --dry-run=client -f "$f" && echo "OK: $f" || echo "FAIL: $f"
+          done

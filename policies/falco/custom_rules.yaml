@@ -1,0 +1,91 @@
+# Custom Falco rules — MITRE ATT&CK aligned
+# Load alongside the default ruleset:
+#   falco -r /etc/falco/falco_rules.yaml -r custom_rules.yaml
+
+- rule: Shell Spawned in Container
+  desc: >
+    Detects a shell process spawned inside a running container.
+    Adversaries use exec into containers for initial access or lateral movement.
+    MITRE ATT&CK: T1059 (Command and Scripting Interpreter)
+  condition: >
+    spawned_process
+    and container
+    and (proc.name in (shell_binaries) or proc.name in (bash, sh, zsh, ash, fish, dash))
+    and not proc.pname in (shell_binaries)
+    and not container.image.repository in (allowed_shell_spawning_images)
+  output: >
+    Shell spawned in container
+    (user=%user.name user_loginuid=%user.loginuid
+     container=%container.name image=%container.image.repository
+     shell=%proc.name parent=%proc.pname cmdline=%proc.cmdline)
+  priority: WARNING
+  tags: [container, shell, mitre_execution]
+
+- rule: Write to Sensitive Host Path
+  desc: >
+    A container process has written to a sensitive host-mounted path.
+    Indicates potential container escape or host modification.
+    MITRE ATT&CK: T1611 (Escape to Host)
+  condition: >
+    open_write
+    and container
+    and (fd.name startswith /etc/ or fd.name startswith /bin/ or fd.name startswith /sbin/
+         or fd.name startswith /usr/bin/ or fd.name startswith /lib/)
+    and not proc.name in (package_mgmt_binaries)
+  output: >
+    Write to sensitive path from container
+    (user=%user.name container=%container.name image=%container.image.repository
+     file=%fd.name proc=%proc.name parent=%proc.pname)
+  priority: ERROR
+  tags: [container, filesystem, mitre_escape_to_host]
+
+- rule: Unexpected Outbound Connection
+  desc: >
+    A container has made an outbound connection to a port not in the allowed list.
+    May indicate C2 communication or data exfiltration.
+    MITRE ATT&CK: T1041 (Exfiltration Over C2 Channel)
+  condition: >
+    outbound
+    and container
+    and not fd.sport in (allowed_outbound_ports)
+    and not fd.sip in (allowed_outbound_ips)
+    and not container.image.repository in (trusted_network_images)
+  output: >
+    Unexpected outbound connection from container
+    (user=%user.name container=%container.name image=%container.image.repository
+     connection=%fd.name proto=%fd.l4proto)
+  priority: WARNING
+  tags: [container, network, mitre_exfiltration]
+
+- rule: Privilege Escalation Attempt
+  desc: >
+    A process attempted to escalate privileges via setuid/setgid or capability manipulation.
+    MITRE ATT&CK: T1548 (Abuse Elevation Control Mechanism)
+  condition: >
+    (evt.type in (setuid, setgid)
+     or (evt.type = syscall and evt.rawres >= 0 and evt.dir = < and syscall.type = prctl
+         and evt.arg[0] contains CAP_SYS_ADMIN))
+    and container
+    and not proc.name in (su, sudo, newgrp)
+  output: >
+    Privilege escalation attempt in container
+    (user=%user.name container=%container.name image=%container.image.repository
+     proc=%proc.name evt=%evt.type)
+  priority: CRITICAL
+  tags: [container, privilege_escalation, mitre_privilege_escalation]
+
+# Macro and list definitions
+- list: allowed_outbound_ports
+  items: [80, 443, 53, 8080, 8443]
+
+- list: allowed_outbound_ips
+  items: []   # populate with your internal CIDR ranges
+
+- list: allowed_shell_spawning_images
+  items: []   # e.g. ["debug-tools", "busybox"]
+
+- list: trusted_network_images
+  items: []
+
+- macro: package_mgmt_binaries
+  condition: proc.name in (apt, apt-get, yum, dnf, rpm, dpkg, pip, pip3, npm)

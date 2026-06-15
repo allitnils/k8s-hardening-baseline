@@ -1,0 +1,45 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-host-namespaces
+  annotations:
+    policies.kyverno.io/title: Disallow Host Namespaces
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Sharing host PID, IPC, or network namespaces allows container escape vectors.
+      CIS Kubernetes Benchmark 4.2.3.
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: check-hostPID
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: "Host PID namespace sharing is not allowed."
+        pattern:
+          spec:
+            =(hostPID): "false"
+    - name: check-hostIPC
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: "Host IPC namespace sharing is not allowed."
+        pattern:
+          spec:
+            =(hostIPC): "false"
+    - name: check-hostNetwork
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      validate:
+        message: "Host network namespace sharing is not allowed."
+        pattern:
+          spec:
+            =(hostNetwork): "false"
